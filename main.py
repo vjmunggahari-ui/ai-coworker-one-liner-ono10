@@ -79,9 +79,11 @@ produces byte-identical output:
   is still produced and can be inspected locally.
 * It then reads the written file back and self-checks it: the bytes
   must decode as UTF-8, the text must be between 1 and 120 characters,
-  it must not be only whitespace, and it must match the line exactly.
-  Any failure raises AssertionError instead of silently shipping a
-  malformed entry.
+  it must not be only whitespace, it must be a single line with no
+  newline characters, it must mention the AI coworker, its UTF-8 byte
+  length must equal its character count (true for this ASCII line),
+  and it must match the line exactly. Any failure raises
+  AssertionError instead of silently shipping a malformed entry.
 """
 
 from pathlib import Path
@@ -126,9 +128,11 @@ def self_check(path: Path) -> str:
 
     Checks, in order: the raw bytes decode as UTF-8; the decoded text
     is between 1 and 120 characters long; the text is not only
-    whitespace; and the text matches LINE exactly, character for
-    character. Returns the verified text. Raises AssertionError with a
-    specific message if any check fails.
+    whitespace; the text is a single line with no newline characters;
+    the text mentions the AI coworker; the UTF-8 byte length equals
+    the character count; and the text matches LINE exactly, character
+    for character. Returns the verified text. Raises AssertionError
+    with a specific message if any check fails.
     """
     raw = path.read_bytes()
 
@@ -144,6 +148,34 @@ def self_check(path: Path) -> str:
         f"got {len(text)}"
     )
     assert text.strip(), "entry must not be only whitespace"
+
+    # Single-line guard: the gate is a one-liner, so any line break
+    # (LF or CR, including a stray trailing newline added by an editor
+    # or a future edit to LINE) would turn the entry into two lines
+    # and break the format even if the character count still passed.
+    assert "\n" not in text and "\r" not in text, (
+        "entry must be a single line with no newline characters"
+    )
+
+    # Topic guard: the competition asks for a line about an AI
+    # coworker, so require that exact phrase (case-insensitive) to be
+    # present. This catches a future edit that accidentally swaps in
+    # an off-topic line while still satisfying the length rules.
+    assert "ai coworker" in text.lower(), (
+        "entry must mention the AI coworker"
+    )
+
+    # Byte/character guard: this line is pure ASCII, so its UTF-8
+    # byte length must equal its character count. If a non-ASCII
+    # character (for example a curly apostrophe) ever crept in, the
+    # byte length would exceed the character count and could push
+    # the file past a byte-based reading of the limit; failing here
+    # forces a deliberate decision instead of a silent change.
+    assert len(raw) == len(text), (
+        f"entry byte length ({len(raw)}) must equal character count "
+        f"({len(text)}) for this ASCII line"
+    )
+
     assert text == LINE, "entry on disk does not match LINE exactly"
     return text
 
